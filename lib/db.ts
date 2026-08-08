@@ -9,6 +9,7 @@ export interface Section {
   tier_color: string;
   icon_name?: string;
   display_order?: number;
+  practice_password?: string;
 }
 
 export interface Question {
