@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { getSection, getAllSections } from '@/lib/db';
 import { Header } from '@/components/Header';
 import { SectionGrid } from '@/components/SectionGrid';
+import { SectionPasswordGate } from '@/components/SectionPasswordGate';
 import type { Section } from '@/lib/db';
 
 const ROUND_TYPES = [
@@ -41,8 +42,12 @@ function PracticeSelectorContent() {
   const [allSections, setAllSections] = useState<Section[]>([]);
   const [selectedRound, setSelectedRound] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [passwordVerified, setPasswordVerified] = useState(false);
 
   useEffect(() => {
+    // Reset password verification whenever section changes
+    setPasswordVerified(false);
+
     if (sectionId) {
       getSection(sectionId).then((s) => {
         if (s) setSection(s);
@@ -87,6 +92,15 @@ function PracticeSelectorContent() {
             )}
           </section>
         ) : section ? (
+          // Show password gate if not verified, else show round type selector
+          !passwordVerified ? (
+            <SectionPasswordGate
+              sectionName={section.name}
+              sectionColor={section.tier_color}
+              sectionId={section.id}
+              onSuccess={() => setPasswordVerified(true)}
+            />
+          ) : (
           <div className="py-12 sm:py-16">
             <div className="mb-8 sm:mb-12">
               <div
@@ -138,6 +152,7 @@ function PracticeSelectorContent() {
               </Link>
             </div>
           </div>
+          )
         ) : (
           <div className="text-center py-12">
             <p className="text-ink-navy font-body">Loading section...</p>
