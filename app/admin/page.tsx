@@ -15,6 +15,9 @@ export default function AdminQuestionBank() {
   const [showAddForm, setShowAddForm] = useState(false);
   const [csvError, setCsvError] = useState('');
   const [csvSuccess, setCsvSuccess] = useState('');
+  const [activeTab, setActiveTab] = useState<'questions' | 'passwords'>('questions');
+  const [passwordEdits, setPasswordEdits] = useState<Record<string, string>>({});
+  const [passwordUpdateStatus, setPasswordUpdateStatus] = useState<Record<string, 'idle' | 'loading' | 'success' | 'error'>>({});
   const router = useRouter();
 
   const [formData, setFormData] = useState({
@@ -28,6 +31,78 @@ export default function AdminQuestionBank() {
     points: 1,
     difficulty_tier: 'easy' as 'easy' | 'medium' | 'hard',
   });
+
+  // Handle password generation
+  const handleGeneratePassword = async (sectionId: string) => {
+    setPasswordUpdateStatus({ ...passwordUpdateStatus, [sectionId]: 'loading' });
+    try {
+      const response = await fetch(`/api/admin/sections/${sectionId}/password`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ generate: true }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to generate password');
+      }
+
+      const data = await response.json();
+      setPasswordEdits({ ...passwordEdits, [sectionId]: data.password });
+      setPasswordUpdateStatus({ ...passwordUpdateStatus, [sectionId]: 'success' });
+      
+      // Update sections with new password
+      setSections(sections.map(s => 
+        s.id === sectionId ? { ...s, practice_password: data.password } : s
+      ));
+
+      setTimeout(() => {
+        setPasswordUpdateStatus({ ...passwordUpdateStatus, [sectionId]: 'idle' });
+      }, 2000);
+    } catch (err) {
+      setPasswordUpdateStatus({ ...passwordUpdateStatus, [sectionId]: 'error' });
+      alert(`Failed to generate password: ${err instanceof Error ? err.message : 'Unknown error'}`);
+    }
+  };
+
+  // Handle password save (custom or generated)
+  const handleSavePassword = async (sectionId: string) => {
+    const newPassword = passwordEdits[sectionId];
+    if (!newPassword || !newPassword.trim()) {
+      alert('Please enter a password');
+      return;
+    }
+
+    setPasswordUpdateStatus({ ...passwordUpdateStatus, [sectionId]: 'loading' });
+    try {
+      const response = await fetch(`/api/admin/sections/${sectionId}/password`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: newPassword }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to save password');
+      }
+
+      const data = await response.json();
+      setPasswordEdits({ ...passwordEdits, [sectionId]: '' }); // Clear input
+      setPasswordUpdateStatus({ ...passwordUpdateStatus, [sectionId]: 'success' });
+      
+      // Update sections with new password
+      setSections(sections.map(s => 
+        s.id === sectionId ? { ...s, practice_password: data.password } : s
+      ));
+
+      setTimeout(() => {
+        setPasswordUpdateStatus({ ...passwordUpdateStatus, [sectionId]: 'idle' });
+      }, 2000);
+    } catch (err) {
+      setPasswordUpdateStatus({ ...passwordUpdateStatus, [sectionId]: 'error' });
+      alert(`Failed to save password: ${err instanceof Error ? err.message : 'Unknown error'}`);
+    }
+  };
 
   useEffect(() => {
     const loadSections = async () => {
@@ -305,25 +380,53 @@ Grand Olympians,tiered,hard,Solve: sin(x) = 0.5,numeric,,,,,0.5236,1`;
   return (
     <div className="min-h-screen bg-graph-paper">
       <header className="bg-ink-navy text-white sticky top-0 z-40 shadow-lg">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between gap-4">
-          <h1 className="text-lg sm:text-2xl font-display font-bold truncate">Question Bank</h1>
-          <div className="flex items-center gap-3">
-            <Link href="/host" className="text-marigold hover:opacity-80 transition focus-ring rounded px-2 py-1 text-sm font-body">
-              Back to Host
-            </Link>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+          <div className="flex items-center justify-between gap-4 mb-4">
+            <h1 className="text-lg sm:text-2xl font-display font-bold truncate">Admin Dashboard</h1>
+            <div className="flex items-center gap-3">
+              <Link href="/host" className="text-marigold hover:opacity-80 transition focus-ring rounded px-2 py-1 text-sm font-body">
+                Back to Host
+              </Link>
+              <button
+                onClick={handleLogout}
+                className="text-coral-flare hover:opacity-80 transition focus-ring rounded px-2 py-1 text-sm font-body"
+              >
+                Logout
+              </button>
+            </div>
+          </div>
+          {/* Tab Navigation */}
+          <div className="flex gap-2 border-b border-white border-opacity-20">
             <button
-              onClick={handleLogout}
-              className="text-coral-flare hover:opacity-80 transition focus-ring rounded px-2 py-1 text-sm font-body"
+              onClick={() => setActiveTab('questions')}
+              className={`px-4 py-2 font-display font-bold text-sm transition-all ${
+                activeTab === 'questions'
+                  ? 'text-white border-b-2 border-white'
+                  : 'text-white text-opacity-70 hover:text-opacity-100'
+              }`}
             >
-              Logout
+              Question Bank
+            </button>
+            <button
+              onClick={() => setActiveTab('passwords')}
+              className={`px-4 py-2 font-display font-bold text-sm transition-all ${
+                activeTab === 'passwords'
+                  ? 'text-white border-b-2 border-white'
+                  : 'text-white text-opacity-70 hover:text-opacity-100'
+              }`}
+            >
+              Section Passwords
             </button>
           </div>
         </div>
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
-        {/* Filters & Actions */}
-        <div className="bg-white rounded-lg p-6 sm:p-8 mb-8 shadow-md">
+        {activeTab === 'questions' ? (
+          // QUESTIONS TAB
+          <>
+            {/* Filters & Actions */}
+            <div className="bg-white rounded-lg p-6 sm:p-8 mb-8 shadow-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 mb-6">
             <div>
               <label className="block text-xs sm:text-sm font-display font-bold text-ink-navy mb-2">
@@ -586,6 +689,113 @@ Grand Olympians,tiered,hard,Solve: sin(x) = 0.5,numeric,,,,,0.5236,1`;
             )}
           </div>
         </div>
+          </>
+        ) : (
+          // PASSWORDS TAB
+          <div className="space-y-6">
+            <div className="bg-white rounded-lg p-6 sm:p-8 shadow-md">
+              <h2 className="text-2xl sm:text-3xl font-display font-bold text-ink-navy mb-2">
+                Manage Section Passwords
+              </h2>
+              <p className="text-sm sm:text-base text-ink-navy font-body opacity-75 mb-6">
+                Each section has its own practice password. Students must enter the correct password to access that section in practice mode.
+              </p>
+
+              {sections.length === 0 ? (
+                <div className="text-center py-12">
+                  <p className="text-ink-navy font-body opacity-75">Loading sections...</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+                  {sections.map((section) => (
+                    <div
+                      key={section.id}
+                      className="border-2 border-gray-300 rounded-lg p-4 sm:p-6 hover:border-leaf-green transition-colors"
+                    >
+                      <h3 className="text-lg sm:text-xl font-display font-bold text-ink-navy mb-1">
+                        {section.name}
+                      </h3>
+                      <p className="text-xs sm:text-sm text-ink-navy opacity-75 font-body mb-4">
+                        {section.grade_range}
+                      </p>
+
+                      {/* Current Password Display */}
+                      <div className="mb-4">
+                        <p className="text-xs sm:text-sm font-display font-bold text-ink-navy mb-2">
+                          Current Password
+                        </p>
+                        <div className="bg-gray-100 px-3 sm:px-4 py-2 sm:py-3 rounded border border-gray-300 font-mono font-bold text-base sm:text-lg text-ink-navy">
+                          {section.practice_password || '(Not set)'}
+                        </div>
+                      </div>
+
+                      {/* Manual Edit Input */}
+                      <div className="mb-4">
+                        <label className="text-xs sm:text-sm font-display font-bold text-ink-navy mb-2 block">
+                          Set Custom Password
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="6+ characters"
+                          value={passwordEdits[section.id] || ''}
+                          onChange={(e) =>
+                            setPasswordEdits({
+                              ...passwordEdits,
+                              [section.id]: e.target.value.toUpperCase(),
+                            })
+                          }
+                          className="w-full px-3 sm:px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-leaf-green focus:outline-none font-mono text-sm transition-colors"
+                        />
+                      </div>
+
+                      {/* Action Buttons */}
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => handleGeneratePassword(section.id)}
+                          disabled={passwordUpdateStatus[section.id] === 'loading'}
+                          className={`flex-1 px-3 py-2 rounded-lg text-xs sm:text-sm font-display font-bold transition-all active:scale-95 focus-ring ${
+                            passwordUpdateStatus[section.id] === 'loading'
+                              ? 'bg-gray-300 text-gray-600 cursor-not-allowed'
+                              : passwordUpdateStatus[section.id] === 'success'
+                              ? 'bg-leaf-green text-white'
+                              : 'bg-calculator-blue text-white hover:opacity-90'
+                          }`}
+                        >
+                          {passwordUpdateStatus[section.id] === 'loading'
+                            ? 'Updating...'
+                            : passwordUpdateStatus[section.id] === 'success'
+                            ? '✓ Done'
+                            : 'Generate New'}
+                        </button>
+                        <button
+                          onClick={() => handleSavePassword(section.id)}
+                          disabled={
+                            !passwordEdits[section.id] || passwordUpdateStatus[section.id] === 'loading'
+                          }
+                          className={`flex-1 px-3 py-2 rounded-lg text-xs sm:text-sm font-display font-bold transition-all active:scale-95 focus-ring ${
+                            passwordUpdateStatus[section.id] === 'loading'
+                              ? 'bg-gray-300 text-gray-600 cursor-not-allowed'
+                              : passwordUpdateStatus[section.id] === 'success'
+                              ? 'bg-leaf-green text-white'
+                              : !passwordEdits[section.id]
+                              ? 'bg-gray-300 text-gray-600 cursor-not-allowed'
+                              : 'bg-marigold text-white hover:opacity-90'
+                          }`}
+                        >
+                          {passwordUpdateStatus[section.id] === 'loading'
+                            ? 'Saving...'
+                            : passwordUpdateStatus[section.id] === 'success'
+                            ? '✓ Saved'
+                            : 'Save Custom'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </main>
     </div>
   );
